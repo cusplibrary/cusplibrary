@@ -53,18 +53,59 @@ void multiply(thrust::cpp::execution_policy<DerivedPolicy>& exec,
     typedef typename MatrixType::index_type  IndexType;
     typedef typename VectorType2::value_type ValueType;
 
-    for(size_t i = 0; i < A.num_rows; i++)
+    size_t i = 0;
+    for(; i + 1 < A.num_rows; i += 2)
     {
-        const IndexType& row_start = A.row_offsets[i];
-        const IndexType& row_end   = A.row_offsets[i+1];
+        IndexType j0 = A.row_offsets[i];
+        const IndexType e0 = A.row_offsets[i+1];
+        IndexType j1 = e0;
+        const IndexType e1 = A.row_offsets[i+2];
+
+        ValueType acc0 = initialize(y[i]);
+        ValueType acc1 = initialize(y[i+1]);
+
+        const IndexType n0 = e0 - j0;
+        const IndexType n1 = e1 - j1;
+        const IndexType common = n0 < n1 ? n0 : n1;
+        const IndexType e0_common = j0 + common;
+
+        for (; j0 < e0_common; ++j0, ++j1)
+        {
+            const IndexType c0 = A.column_indices[j0];
+            const IndexType c1 = A.column_indices[j1];
+            const ValueType v0 = A.values[j0];
+            const ValueType v1 = A.values[j1];
+
+            acc0 = reduce(acc0, combine(v0, x[c0]));
+            acc1 = reduce(acc1, combine(v1, x[c1]));
+        }
+
+        for (; j0 < e0; ++j0)
+        {
+            acc0 = reduce(acc0, combine(A.values[j0], x[A.column_indices[j0]]));
+        }
+
+        for (; j1 < e1; ++j1)
+        {
+            acc1 = reduce(acc1, combine(A.values[j1], x[A.column_indices[j1]]));
+        }
+
+        y[i]   = acc0;
+        y[i+1] = acc1;
+    }
+
+    if (i < A.num_rows)
+    {
+        const IndexType row_start = A.row_offsets[i];
+        const IndexType row_end   = A.row_offsets[i+1];
 
         ValueType accumulator = initialize(y[i]);
 
         for (IndexType jj = row_start; jj < row_end; jj++)
         {
-            const IndexType& j   = A.column_indices[jj];
-            const ValueType& Aij = A.values[jj];
-            const ValueType& xj  = x[j];
+            const IndexType j   = A.column_indices[jj];
+            const ValueType Aij = A.values[jj];
+            const ValueType xj  = x[j];
 
             accumulator = reduce(accumulator, combine(Aij, xj));
         }
